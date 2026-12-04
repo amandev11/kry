@@ -26,7 +26,7 @@ jobs:
       - name: Add alternate app icons
         continue-on-error: true
         run: ruby tool_setup_ios_icons.rb
-      - name: Verify required repository secrets
+      - name: Warn about optional source secrets
         env:
           PO_TOKEN_API_KEY: ${{ secrets.PO_TOKEN_API_KEY }}
           PO_TOKEN_REQUEST_KEY: ${{ secrets.PO_TOKEN_REQUEST_KEY }}
@@ -37,8 +37,7 @@ jobs:
           [[ -n "$PO_TOKEN_REQUEST_KEY" ]] || missing+=(PO_TOKEN_REQUEST_KEY)
           [[ -n "$JIOSAAVN_DES_KEY" ]] || missing+=(JIOSAAVN_DES_KEY)
           if ((${#missing[@]})); then
-            echo "::error::Missing required repository secrets: ${missing[*]}"
-            exit 1
+            echo "::warning::Missing optional source secrets: ${missing[*]}. The app can launch, but related source features may be unavailable."
           fi
       - name: Build without widget
         env:
