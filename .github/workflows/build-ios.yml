@@ -1,0 +1,87 @@
+name: Build iOS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ios:
+    name: iPhone / iPad (unsigned IPA)
+    runs-on: macos-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - name: Generate platform folders
+        run: python3 tool_setup.py
+      - run: flutter pub get
+      - name: Add Siri (App Intents)
+        continue-on-error: true
+        run: ruby tool_setup_ios_intents.rb
+      - name: Add alternate app icons
+        continue-on-error: true
+        run: ruby tool_setup_ios_icons.rb
+      - name: Verify required repository secrets
+        env:
+          PO_TOKEN_API_KEY: ${{ secrets.PO_TOKEN_API_KEY }}
+          PO_TOKEN_REQUEST_KEY: ${{ secrets.PO_TOKEN_REQUEST_KEY }}
+          JIOSAAVN_DES_KEY: ${{ secrets.JIOSAAVN_DES_KEY }}
+        run: |
+          missing=()
+          [[ -n "$PO_TOKEN_API_KEY" ]] || missing+=(PO_TOKEN_API_KEY)
+          [[ -n "$PO_TOKEN_REQUEST_KEY" ]] || missing+=(PO_TOKEN_REQUEST_KEY)
+          [[ -n "$JIOSAAVN_DES_KEY" ]] || missing+=(JIOSAAVN_DES_KEY)
+          if ((${#missing[@]})); then
+            echo "::error::Missing required repository secrets: ${missing[*]}"
+            exit 1
+          fi
+      - name: Build without widget
+        env:
+          PO_TOKEN_API_KEY: ${{ secrets.PO_TOKEN_API_KEY }}
+          PO_TOKEN_REQUEST_KEY: ${{ secrets.PO_TOKEN_REQUEST_KEY }}
+          JIOSAAVN_DES_KEY: ${{ secrets.JIOSAAVN_DES_KEY }}
+        run: |
+          flutter build ios --release --no-codesign \
+            --dart-define="PO_TOKEN_API_KEY=$PO_TOKEN_API_KEY" \
+            --dart-define="PO_TOKEN_REQUEST_KEY=$PO_TOKEN_REQUEST_KEY" \
+            --dart-define="JIOSAAVN_DES_KEY=$JIOSAAVN_DES_KEY"
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr Keystone-ios-no-widget.ipa Payload
+          rm -rf Payload
+      - name: Add the iOS widget
+        id: widget
+        continue-on-error: true
+        env:
+          PO_TOKEN_API_KEY: ${{ secrets.PO_TOKEN_API_KEY }}
+          PO_TOKEN_REQUEST_KEY: ${{ secrets.PO_TOKEN_REQUEST_KEY }}
+          JIOSAAVN_DES_KEY: ${{ secrets.JIOSAAVN_DES_KEY }}
+        run: |
+          ruby tool_setup_ios_widget.rb
+          cd ios && pod install && cd ..
+          flutter build ios --release --no-codesign \
+            --dart-define="PO_TOKEN_API_KEY=$PO_TOKEN_API_KEY" \
+            --dart-define="PO_TOKEN_REQUEST_KEY=$PO_TOKEN_REQUEST_KEY" \
+            --dart-define="JIOSAAVN_DES_KEY=$JIOSAAVN_DES_KEY"
+          test -d build/ios/iphoneos/Runner.app/PlugIns/AuroraWidget.appex
+          brew install ldid
+          ldid -S"ios/Runner/Runner.entitlements" build/ios/iphoneos/Runner.app/Runner
+          ldid -S"ios/AuroraWidget/AuroraWidget.entitlements" build/ios/iphoneos/Runner.app/PlugIns/AuroraWidget.appex/AuroraWidget
+          mkdir -p Payload
+          cp -R build/ios/iphoneos/Runner.app Payload/
+          zip -qr Keystone-ios-widget.ipa Payload
+      - name: Widget build note
+        if: ${{ steps.widget.outcome == 'failure' }}
+        run: echo "::warning::The widget build failed; only Keystone-ios-no-widget.ipa was produced."
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Keystone-ios
+          path: |
+            Keystone-ios-no-widget.ipa
+            Keystone-ios-widget.ipa
+          if-no-files-found: error
