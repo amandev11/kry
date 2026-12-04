@@ -12,8 +12,9 @@ FLUTTER = shutil.which("flutter") or "flutter"
 entry_files = ("lib/main.dart", "web/index.html")
 entry_contents = {}
 for path in entry_files:
-    with open(path, encoding="utf-8") as f:
-        entry_contents[path] = f.read()
+    if os.path.exists(path):
+        with open(path, encoding="utf-8") as f:
+            entry_contents[path] = f.read()
 
 subprocess.check_call([
     FLUTTER, "create", "--project-name", "aurora_music", "--org", "com.aurora",
